@@ -20,8 +20,13 @@ import urllib.request
 from flask import Flask, Response, jsonify, request
 
 VERSION = "0.1.0"
-PROBE_URL = os.environ.get("PROBE_URL_FOR_TEST") or "https://pickle-probe.REPLACE.workers.dev"
-APP_KEY = os.environ.get("APP_KEY_FOR_TEST") or "REPLACE_APP_KEY"  # 시험 결과 쓰기 전용 열쇠(읽기 열쇠는 따로)
+PROBE_URL_FOR_TEST = os.environ.get("PROBE_URL_FOR_TEST")
+# 결과 서버는 계정 없는 터널이라 주소가 바뀐다 — 지금 주소는 이 저장소의 server-url.txt에 있다.
+URL_SOURCES = [
+    "https://raw.githubusercontent.com/soonJ817/pickle-probe/main/server-url.txt",  # 최대 5분 늦을 수 있음
+    "https://api.github.com/repos/soonJ817/pickle-probe/contents/server-url.txt",  # 바로 반영, 시간당 횟수 제한
+]
+APP_KEY = os.environ.get("APP_KEY_FOR_TEST") or "pDHAUV1JHyHVn0oQk38zDkrA"  # 시험 결과 쓰기 전용 열쇠(읽기 열쇠는 따로)
 DATA_DIR = os.environ.get("DATA_DIR") or os.getcwd()
 DONE_PATH = os.path.join(DATA_DIR, "done-rounds.txt")
 MAX_SLEEP = 60
@@ -32,16 +37,33 @@ DEFAULT_PLAN = {"round": "offline", "tests": []}
 app = Flask(__name__)
 
 
-def _probe(method, path, body=None, timeout=5):
+def _server_url(source):
+    req = urllib.request.Request(source, headers={"Accept": "application/vnd.github.raw", "User-Agent": "pickle-probe"})
+    with urllib.request.urlopen(req, timeout=2) as r:
+        url = r.read(200).decode().strip()
+    if not url.startswith("https://"):
+        raise ValueError("bad server url")
+    return url
+
+
+def _probe(method, path, body=None):
+    """지금 주소를 찾아 결과 서버를 부른다. 첫 주소가 안 되면 다음 출처의 주소로 한 번 더(요청 10초 안)."""
     data = json.dumps(body).encode() if body is not None else None
-    req = urllib.request.Request(
-        PROBE_URL + path,
-        data=data,
-        method=method,
-        headers={"X-Probe-Key": APP_KEY, "Content-Type": "application/json"},
-    )
-    with urllib.request.urlopen(req, timeout=timeout) as r:
-        return r.status, json.loads(r.read() or b"{}")
+    bases = [PROBE_URL_FOR_TEST] if PROBE_URL_FOR_TEST else URL_SOURCES
+    last, tried = None, set()
+    for src in bases:
+        try:
+            base = src if PROBE_URL_FOR_TEST else _server_url(src)
+            if base in tried:
+                continue
+            tried.add(base)
+            req = urllib.request.Request(base + path, data=data, method=method,
+                                         headers={"X-Probe-Key": APP_KEY, "Content-Type": "application/json"})
+            with urllib.request.urlopen(req, timeout=2.5) as r:
+                return r.status, json.loads(r.read() or b"{}")
+        except (urllib.error.URLError, TimeoutError, ValueError, OSError) as e:
+            last = e
+    raise last or OSError("no server")
 
 
 def _who():

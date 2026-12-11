@@ -24,5 +24,6 @@
 ## 구성
 
 - `mini-app/` — 미니앱 화면과 백엔드
-- `worker/` — 결과 서버(Cloudflare Worker + KV). 열쇠는 Worker 비밀값으로 둡니다.
-- `test_probe.py` — 로컬 시험(`wrangler dev --local --port 8799`를 띄운 뒤)
+- `server/` — 결과 서버(맥에서 도는 판 `probe_server.py` + 터널 `tunnel.sh`). 터널 주소가 바뀌면 `server-url.txt`가 고쳐지고, 앱 백엔드는 그 파일에서 지금 주소를 읽습니다.
+- `worker/` — 같은 서버의 Cloudflare Worker 판(고정 주소가 필요해지면 씀, 지금은 안 씀).
+- `test_probe.py` — 로컬 시험(머리말에 돌리는 법)
