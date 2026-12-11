@@ -7,7 +7,7 @@ LOG=${PROBE_HOME:?}/tunnel.log
 while true; do
   ssh -o StrictHostKeyChecking=accept-new -o ServerAliveInterval=30 -o ServerAliveCountMax=3 -o ExitOnForwardFailure=yes \
       -R 80:localhost:$PORT nokey@localhost.run 2>&1 | while IFS= read -r line; do
-    url=$(print -r -- "$line" | grep -oE 'https://[a-z0-9]+\.lhr\.life' | head -1)
+    url=$(print -r -- "$line" | grep -oE 'https://[a-z0-9.]+\.lhr\.life' | head -1)
     [[ -z $url ]] && continue
     cur=$(cat $REPO/server-url.txt 2>/dev/null)
     if [[ $url != $cur ]]; then
