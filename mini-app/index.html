@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>피클 시험대</title>
+<style>
+  :root { --bg:#fafaf7; --fg:#1d1d1b; --mute:#6b6b66; --ok:#1f7a4d; --bad:#b3261e; --line:#e4e2dc; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#161614; --fg:#ecebe6; --mute:#9c9b95; --ok:#5cc48d; --bad:#ff8a80; --line:#2c2b28; } }
+  body { margin:0; background:var(--bg); color:var(--fg); font-family:Pretendard, system-ui, sans-serif;
+         padding:20px 16px calc(24px + env(safe-area-inset-bottom)); }
+  h1 { font-size:20px; margin:0 0 4px; }
+  p { color:var(--mute); margin:0 0 16px; font-size:14px; line-height:1.5; }
+  ul { list-style:none; padding:0; margin:0 0 16px; }
+  li { border-top:1px solid var(--line); padding:10px 0; font-size:14px; display:flex; justify-content:space-between; gap:12px; }
+  .ok { color:var(--ok); } .bad { color:var(--bad); }
+  button { font:inherit; padding:10px 16px; border-radius:10px; border:1px solid var(--line); background:transparent; color:var(--fg); }
+</style>
+</head>
+<body>
+<h1>피클 시험대</h1>
+<p id="status">시험 목록을 받는 중…</p>
+<ul id="list"></ul>
+<button id="again" hidden>다시 돌리기</button>
+<script>
+const $ = (id) => document.getElementById(id);
+const say = (t) => { $("status").textContent = t; };
+const row = (label, text, good) => {
+  const li = document.createElement("li");
+  li.innerHTML = "<span></span><span></span>";
+  li.children[0].textContent = label;
+  li.children[1].textContent = text;
+  li.children[1].className = good ? "ok" : "bad";
+  $("list").appendChild(li);
+};
+
+async function timed(url, opts = {}) {
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), 90000);
+  const t0 = performance.now();
+  try {
+    const r = await fetch(url, { ...opts, signal: ctl.signal });
+    const buf = await r.arrayBuffer();
+    return { status: r.status, ms: Math.round(performance.now() - t0), bytes: buf.byteLength, text: new TextDecoder().decode(buf.slice(0, 300)) };
+  } catch (e) {
+    return { status: 0, ms: Math.round(performance.now() - t0), error: e.name };
+  } finally { clearTimeout(timer); }
+}
+
+async function runOne(t) {
+  if (t.type === "slow") {
+    const r = await timed("api/slow?sec=" + t.sec);
+    let slept = null; try { slept = JSON.parse(r.text).slept; } catch (e) {}
+    return { ...t, status: r.status, ms: r.ms, slept, error: r.error };
+  }
+  if (t.type === "reqsize") {
+    const body = "x".repeat(t.kb * 1024);
+    const r = await timed("api/reqsize", { method: "POST", headers: { "Content-Type": "text/plain" }, body });
+    let got = null; try { got = JSON.parse(r.text).bytes; } catch (e) {}
+    return { ...t, status: r.status, ms: r.ms, echoed: got, error: r.error };
+  }
+  if (t.type === "respsize") {
+    const r = await timed("api/respsize?kb=" + t.kb);
+    return { ...t, status: r.status, ms: r.ms, received: r.bytes, error: r.error };
+  }
+  if (t.type === "whoami") {
+    const r = await timed("api/whoami");
+    let who = null; try { who = JSON.parse(r.text); } catch (e) {}
+    return { ...t, status: r.status, ms: r.ms, who, error: r.error };
+  }
+  return { ...t, skipped: true };
+}
+
+function label(t) {
+  if (t.type === "slow") return `${t.sec}초 걸리는 요청`;
+  if (t.type === "reqsize") return `${t.kb}KB 보내기`;
+  if (t.type === "respsize") return `${t.kb}KB 받기`;
+  if (t.type === "whoami") return "보낸 사람 정보";
+  return t.type;
+}
+
+async function run(force) {
+  $("list").innerHTML = ""; $("again").hidden = true;
+  let plan;
+  try { plan = await (await fetch("api/plan")).json(); } catch (e) { say("앱 백엔드에 닿지 못했어요. 신뢰하기를 눌렀는지 봐 주세요."); return; }
+  if (!plan.reached) { say("결과 서버에 닿지 못했어요(" + (plan.error || "") + "). 잠시 뒤 다시 열어 주세요."); $("again").hidden = false; return; }
+  if (!plan.tests.length) { say("지금은 돌릴 시험이 없어요."); return; }
+  if (plan.done && !force) { say(`이번 시험(${plan.round})은 이미 보냈어요.`); $("again").hidden = false; return; }
+  const results = [];
+  for (let i = 0; i < plan.tests.length; i++) {
+    const t = plan.tests[i];
+    say(`시험 ${i + 1}/${plan.tests.length} — ${label(t)}…`);
+    const r = await runOne(t);
+    results.push(r);
+    const good = r.status === 200;
+    row(label(t), good ? `됨 · ${(r.ms / 1000).toFixed(1)}초` : `안 됨 · ${r.status || r.error}`, good);
+  }
+  say("결과를 보내는 중…");
+  const sent = await timed("api/report", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ round: plan.round, results }) });
+  let ok = false; try { ok = JSON.parse(sent.text).sent; } catch (e) {}
+  say(ok ? "끝났어요. 결과를 보냈어요. 앱을 닫으셔도 돼요." : "결과를 보내지 못했어요. 다시 돌려 주세요.");
+  $("again").hidden = false;
+}
+
+$("again").addEventListener("click", () => run(true));
+run(false);
+</script>
+</body>
+</html>

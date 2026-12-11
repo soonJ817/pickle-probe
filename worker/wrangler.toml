@@ -1,0 +1,10 @@
+name = "pickle-probe"
+main = "worker.js"
+compatibility_date = "2026-11-01"
+
+# KV: plan(다음에 돌릴 시험 목록) · ev:<시각>-<임의>(받은 결과) · last-at(마지막 받은 시각)
+[[kv_namespaces]]
+binding = "PROBE"
+id = "REPLACE_AFTER_CREATE"
+
+# 열쇠는 `wrangler secret put APP_KEY` · `wrangler secret put ADMIN_KEY`로 둔다(파일에 안 씀)
