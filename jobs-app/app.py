@@ -22,7 +22,7 @@ import uuid
 
 from flask import Flask, jsonify, request, send_from_directory
 
-VERSION = "0.1.0"
+VERSION = "0.1.1"
 DATA_DIR = os.environ.get("DATA_DIR") or os.getcwd()
 DB_PATH = os.path.join(DATA_DIR, "jobs.db")
 IMAGE_DIR = os.path.join(DATA_DIR, "images")
