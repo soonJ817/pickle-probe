@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>피클 작업함</title>
+<style>
+:root{--bg:#F6F1EB;--card:#FFFDFB;--ink:#2A2421;--sub:#7D716A;--line:#ECE3DA;--coral:#EE6A55;--coral-soft:#FCE6E0;
+  --sage:#5E9C7E;--sage-soft:#E3F0E8;--gold:#9A7426;--gold-soft:#F7EED9;--red:#B9442F}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:Pretendard,-apple-system,"Apple SD Gothic Neo",sans-serif;
+  line-height:1.5;padding:18px 16px calc(24px + env(safe-area-inset-bottom))}
+h1{font-size:22px;margin:0 0 2px;letter-spacing:-.4px}
+.sub{color:var(--sub);font-size:13px;margin:0 0 14px}
+.note{background:var(--card);border-radius:14px;padding:10px 12px;font-size:13px;color:var(--sub);margin-bottom:14px;box-shadow:0 1px 0 var(--line)}
+.add{background:var(--card);border-radius:16px;padding:12px;margin-bottom:16px;box-shadow:0 1px 0 var(--line)}
+.add select,.add input{width:100%;font:inherit;font-size:15px;border:1px solid var(--line);border-radius:10px;padding:9px 10px;background:#fff;margin-bottom:8px}
+button{font:inherit;border:0;border-radius:12px;padding:11px 0;width:100%;font-weight:700;font-size:15px;background:var(--coral);color:#fff}
+button.ghost{background:transparent;color:var(--sub);font-weight:600;font-size:13px;padding:6px 0}
+.job{background:var(--card);border-radius:16px;padding:12px 14px;margin-bottom:10px;box-shadow:0 1px 0 var(--line)}
+.top{display:flex;align-items:center;gap:8px;font-size:13px}
+.kind{font-weight:700}
+.pill{margin-left:auto;font-size:11.5px;padding:3px 9px;border-radius:99px;white-space:nowrap}
+.queued,.running{background:var(--gold-soft);color:var(--gold)}
+.done{background:var(--sage-soft);color:var(--sage)}
+.failed{background:var(--coral-soft);color:var(--red)}
+.in{font-size:12.5px;color:var(--sub);margin-top:4px;word-break:break-all}
+.out{margin-top:8px;font-size:14.5px;white-space:pre-wrap;word-break:break-word}
+.out img{width:100%;border-radius:12px;display:block}
+.out a{color:var(--red)}
+.meta{font-size:11.5px;color:#B4A9A1;margin-top:6px}
+.empty{color:var(--sub);font-size:14px;text-align:center;padding:24px 0}
+</style>
+</head>
+<body>
+<h1>📮 피클 작업함</h1>
+<p class="sub">여기 쌓인 작업을 피클이 5분마다 확인해 처리하고 결과를 넣어 줘요.</p>
+<div class="note" id="sync">시험 목록 확인 중…</div>
+
+<div class="add">
+  <select id="kind">
+    <option value="text">글 쓰기 — 피클이 나에 대해 아는 것으로</option>
+    <option value="image">그림 만들기</option>
+    <option value="lookup">웹에서 찾기</option>
+    <option value="profile">내 나이 · 하는 일 알아보기</option>
+    <option value="calendar_today">오늘 일정 개수 세기</option>
+  </select>
+  <input id="arg" placeholder="무엇을 쓸까요?" maxlength="300">
+  <button id="addBtn">작업 맡기기</button>
+</div>
+
+<div id="list"><div class="empty">불러오는 중…</div></div>
+<button class="ghost" id="refresh">새로고침</button>
+
+<script>
+const ARG = {text: ["ask", "무엇을 쓸까요? (예: 오늘의 나 한 줄)"], image: ["prompt", "어떤 그림? (예: 눈 오는 밤 고양이 둘)"],
+  lookup: ["query", "무엇을 찾을까요? (예: 운동용 무선 이어폰 선물)"], profile: [null, "입력 없이 맡겨요"],
+  calendar_today: [null, "입력 없이 맡겨요"]};
+const NAME = {text: "글 쓰기", image: "그림 만들기", lookup: "웹에서 찾기", profile: "나이 · 하는 일", calendar_today: "오늘 일정 개수"};
+const STATUS = {queued: "피클을 기다려요", running: "피클이 하는 중", done: "끝", failed: "못 했어요"};
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
+const hm = (t) => t ? new Date(t * 1000).toLocaleTimeString("ko-KR", {hour: "2-digit", minute: "2-digit"}) : "";
+
+function syncKind() {
+  const [key, ph] = ARG[$("kind").value];
+  $("arg").placeholder = ph; $("arg").disabled = !key; if (!key) $("arg").value = "";
+}
+
+function out(j) {
+  if (j.status === "failed") return `<div class="out" style="color:var(--red)">${esc(j.error || "까닭 없음")}</div>`;
+  if (j.status !== "done") return "";
+  if (j.has_image) return `<div class="out"><img src="api/jobs/${j.id}/image?v=${j.done_at}" alt=""></div>`;
+  if (j.result_text) return `<div class="out">${esc(j.result_text)}</div>`;
+  const d = j.result_data;
+  if (Array.isArray(d)) return `<div class="out">${d.map((x) => `· ${esc(x.name || "")} ${esc(x.price || "")}` +
+    (String(x.url || "").startsWith("http") ? ` <a href="${esc(x.url)}" target="_blank" rel="noopener">보기</a>` : "")).join("\n")}</div>`;
+  return `<div class="out">${esc(JSON.stringify(d))}</div>`;
+}
+
+async function load() {
+  try {
+    const r = await (await fetch("api/load")).json();
+    if (!r.jobs.length) { $("list").innerHTML = '<div class="empty">아직 맡긴 작업이 없어요</div>'; return; }
+    $("list").innerHTML = r.jobs.map((j) => {
+      const inp = Object.values(j.input || {}).join(" ");
+      const took = j.done_at ? ` · ${Math.round((j.done_at - j.created_at) / 60)}분 걸림` : "";
+      return `<div class="job"><div class="top"><span class="kind">${NAME[j.kind] || esc(j.kind)}</span>
+        <span class="pill ${j.status}">${STATUS[j.status] || esc(j.status)}</span></div>
+        ${inp ? `<div class="in">${esc(inp)}</div>` : ""}${out(j)}
+        <div class="meta">${hm(j.created_at)} 맡김${took}${j.source.startsWith("plan:") ? " · 시험 목록" : ""}</div></div>`;
+    }).join("");
+  } catch (e) {
+    $("list").innerHTML = '<div class="empty">불러오지 못했어요. 새로고침을 눌러 주세요.</div>';
+  }
+}
+
+$("kind").addEventListener("change", syncKind);
+$("refresh").addEventListener("click", load);
+$("addBtn").addEventListener("click", async () => {
+  const kind = $("kind").value, [key] = ARG[kind], v = $("arg").value.trim();
+  if (key && !v) { $("arg").focus(); return; }
+  $("addBtn").disabled = true;
+  try {
+    const r = await fetch("api/jobs", {method: "POST", headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({kind, input: key ? {[key]: v} : {}})});
+    if (r.ok) $("arg").value = "";
+  } catch (e) {}
+  $("addBtn").disabled = false;
+  load();
+});
+
+(async () => {
+  syncKind();
+  try {
+    const s = await (await fetch("api/sync", {method: "POST"})).json();
+    $("sync").textContent = !s.reached ? "시험 서버에 닿지 못했어요. 맡긴 작업은 그대로 처리돼요."
+      : s.added ? `시험 목록(${s.round})에서 작업 ${s.added}개를 쌓았어요. 5분 안에 피클이 가져가요.`
+      : "새 시험 목록은 없어요.";
+  } catch (e) { $("sync").textContent = "시험 목록을 확인하지 못했어요."; }
+  load();
+  setInterval(load, 15000);
+})();
+</script>
+</body>
+</html>

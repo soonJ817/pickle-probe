@@ -1,6 +1,7 @@
 """피클 시험대 결과 서버 — 이 맥에서 도는 판(파이썬 표준 라이브러리만). worker/worker.js와 같은 길.
 
 - GET  /plan     (X-Probe-Key: 앱 열쇠) → PROBE_HOME/plan.json
+- GET  /jobplan  (X-Probe-Key: 앱 열쇠) → PROBE_HOME/jobplan.json (피클 작업함이 쌓을 작업)
 - POST /ingest   (X-Probe-Key: 앱 열쇠) → PROBE_HOME/inbox/<시각>-<임의>.json (64KB까지, JSON만)
 열쇠가 틀리면 404. 결과 읽기 · 시험 목록 바꾸기는 이 맥에서 파일로 한다(바깥 길 없음).
 """
@@ -37,12 +38,14 @@ class H(BaseHTTPRequestHandler):
             return self._send(200, {"ok": True})
         if not self._ok_key():
             return
-        if self.path == "/plan":
+        if self.path in ("/plan", "/jobplan"):  # /jobplan은 피클 작업함(jobs-app)이 쌓을 작업 목록
+            name, empty = ("plan.json", {"round": "none", "tests": []}) if self.path == "/plan" \
+                else ("jobplan.json", {"round": "none", "jobs": []})
             try:
-                with open(os.path.join(HOME, "plan.json")) as f:
+                with open(os.path.join(HOME, name)) as f:
                     return self._send(200, json.load(f))
             except FileNotFoundError:
-                return self._send(200, {"round": "none", "tests": []})
+                return self._send(200, empty)
         self._send(404, {"error": "not_found"})
 
     def do_POST(self):
